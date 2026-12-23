@@ -62,4 +62,4 @@ The traffic light's lamp sequence is logged in [`results/traffic_trace.csv`](res
 
 - The CPU is set to full access without a configuration password so it can run in the simulator. Set protection levels before using anything like this on real hardware.
 - The compile warning "inputs or outputs not in the configured hardware" is expected, because no I/O modules are fitted in this simulation-only project.
-- Written with AI assistance and checked by me. Every behaviour above was verified by the tests, not just by reading the code.
+- Every behaviour above was verified by the tests, not just by reading the code.
