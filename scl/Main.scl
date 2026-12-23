@@ -1,0 +1,69 @@
+DATA_BLOCK "Motor_DB"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+NON_RETAIN
+   VAR
+      T_Dead : TON_TIME;   // 3 s dead time on reversal
+   END_VAR
+BEGIN
+END_DATA_BLOCK
+
+DATA_BLOCK "Traffic_DB"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+NON_RETAIN
+   VAR
+      T_Green : TON_TIME;
+      T_Green_Min : TON_TIME;
+      T_Amber : TON_TIME;
+      T_Red : TON_TIME;
+   END_VAR
+BEGIN
+END_DATA_BLOCK
+
+DATA_BLOCK "Tank_DB" "Tank_Level"
+BEGIN
+END_DATA_BLOCK
+
+DATA_BLOCK "Conveyor_DB" "Conveyor_Sort"
+BEGIN
+END_DATA_BLOCK
+
+ORGANIZATION_BLOCK "Main"
+TITLE = Main program cycle
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+// Calls the four sample programs. Motor and traffic light are ladder (LAD) functions,
+// tank and conveyor are SCL function blocks.
+BEGIN
+	"Motor_FwdRev"();
+	"Traffic_Light"();
+
+	"Tank_DB"(Enable := "Tank_Enable",
+	          Raw_Level := "Tank_Raw",
+	          Simulate := "Tank_Simulate",
+	          Demand := "Tank_Demand",
+	          Manual_Pump := "Tank_Manual",
+	          Ack := "Tank_Ack",
+	          Pump => "Tank_Pump",
+	          Outlet_Valve => "Tank_Outlet",
+	          Level_Pct => "Tank_Level_Pct",
+	          Alarm_High => "Tank_Alarm_High",
+	          Alarm_Low => "Tank_Alarm_Low",
+	          Sensor_Fault => "Tank_Fault",
+	          Status => "Tank_Status");
+
+	"Conveyor_DB"(Start := "Conv_Start",
+	              Stop := "Conv_Stop",
+	              Reset := "Conv_Reset",
+	              Infeed_Eye := "Conv_Infeed_Eye",
+	              Tall_Eye := "Conv_Tall_Eye",
+	              Divert_Eye := "Conv_Divert_Eye",
+	              Motor => "Conv_Motor",
+	              Diverter => "Conv_Diverter",
+	              Jam => "Conv_Jam",
+	              Count_Short => "Conv_Count_Short",
+	              Count_Tall => "Conv_Count_Tall",
+	              Queue_Len => "Conv_Queue_Len",
+	              Status => "Conv_Status");
+END_ORGANIZATION_BLOCK

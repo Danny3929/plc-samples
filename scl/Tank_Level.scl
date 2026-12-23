@@ -1,0 +1,118 @@
+FUNCTION_BLOCK "Tank_Level"
+TITLE = Water tank level control
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 1.0
+// Fills a tank with a pump between two levels (hysteresis), protects against overfill and dry running,
+// and spots a broken level sensor. Simulate = TRUE models the tank so it can be tested without hardware.
+   VAR_INPUT
+      Enable : Bool;          // Auto mode on
+      Raw_Level : Int;        // Level transmitter, 0..27648 = 0..100 % (4-20 mA card)
+      Simulate : Bool;        // TRUE: use the built-in tank model instead of Raw_Level
+      Demand : Bool;          // Plant wants water (open the outlet valve)
+      Manual_Pump : Bool;     // Run the pump by hand (still stopped by the high trip)
+      Ack : Bool;             // Acknowledge the high-level alarm
+   END_VAR
+   VAR_OUTPUT
+      Pump : Bool;
+      Outlet_Valve : Bool;
+      Level_Pct : Real;
+      Alarm_High : Bool;      // Reached 95 %, latched until acknowledged below 95 %
+      Alarm_Low : Bool;       // Below 5 %, outlet held shut until 10 % (dry-run protection)
+      Sensor_Fault : Bool;    // Raw value out of range for 2 s (wire break or short)
+      Status : Int;           // 0 off, 1 idle, 2 filling, 3 high alarm, 4 sensor fault
+   END_VAR
+   VAR
+      Start_Pct : Real := 20.0;
+      Stop_Pct : Real := 80.0;
+      High_Trip_Pct : Real := 95.0;
+      Fill_Rate : Real := 4.0;     // % per second with the pump on (model)
+      Drain_Rate : Real := 2.5;    // % per second with the outlet open (model)
+      Sim_Level : Real := 50.0;
+      Level : Real;                // Last good level in %
+      Pump_On : Bool;
+      Valve_Open : Bool;
+      High_Latched : Bool;
+      Low_Latched : Bool;
+      Auto_Run : Bool;
+      T_Fault : TON_TIME;
+      Rt_Mem : LReal;
+   END_VAR
+   VAR_TEMP
+      step_s : LReal;
+      raw_bad : Bool;
+   END_VAR
+
+BEGIN
+	// Seconds since the last call, for the tank model.
+	#step_s := RUNTIME(#Rt_Mem);
+	IF #step_s < 0.0 OR #step_s > 1.0 THEN
+	    #step_s := 0.0;  // first call or a long pause
+	END_IF;
+
+	// 1. Read the level (or model it).
+	IF #Simulate THEN
+	    IF #Pump_On THEN
+	        #Sim_Level := #Sim_Level + #Fill_Rate * LREAL_TO_REAL(#step_s);
+	    END_IF;
+	    IF #Valve_Open THEN
+	        #Sim_Level := #Sim_Level - #Drain_Rate * LREAL_TO_REAL(#step_s);
+	    END_IF;
+	    #Sim_Level := LIMIT(MN := 0.0, IN := #Sim_Level, MX := 100.0);
+	    #Level := #Sim_Level;
+	    #raw_bad := FALSE;
+	ELSE
+	    #raw_bad := #Raw_Level < 0 OR #Raw_Level > 27648;
+	    IF NOT #raw_bad THEN
+	        #Level := INT_TO_REAL(#Raw_Level) * 100.0 / 27648.0;
+	    END_IF;
+	END_IF;
+
+	// 2. Sensor fault only after 2 s, so one noisy reading does not stop the plant.
+	#T_Fault(IN := #raw_bad, PT := T#2s);
+
+	// 3. High level trip, latched until acknowledged below the trip level.
+	IF #Level >= #High_Trip_Pct THEN
+	    #High_Latched := TRUE;
+	ELSIF #Ack THEN
+	    #High_Latched := FALSE;
+	END_IF;
+
+	// 4. Low level: close the outlet below 5 %, open again only above 10 %.
+	IF #Level <= 5.0 THEN
+	    #Low_Latched := TRUE;
+	ELSIF #Level >= 10.0 THEN
+	    #Low_Latched := FALSE;
+	END_IF;
+
+	// 5. Pump: start at 20 %, stop at 80 % (keeps its state in between).
+	IF NOT #Enable OR #T_Fault.Q THEN
+	    #Auto_Run := FALSE;
+	ELSIF #Level <= #Start_Pct THEN
+	    #Auto_Run := TRUE;
+	ELSIF #Level >= #Stop_Pct THEN
+	    #Auto_Run := FALSE;
+	END_IF;
+	#Pump_On := (#Auto_Run OR #Manual_Pump) AND NOT #High_Latched AND NOT #T_Fault.Q;
+
+	// 6. Outlet valve.
+	#Valve_Open := #Enable AND #Demand AND NOT #Low_Latched AND NOT #T_Fault.Q;
+
+	// 7. Outputs and status for the HMI.
+	#Pump := #Pump_On;
+	#Outlet_Valve := #Valve_Open;
+	#Level_Pct := #Level;
+	#Alarm_High := #High_Latched;
+	#Alarm_Low := #Low_Latched;
+	#Sensor_Fault := #T_Fault.Q;
+	IF #T_Fault.Q THEN
+	    #Status := 4;
+	ELSIF #High_Latched THEN
+	    #Status := 3;
+	ELSIF #Pump_On THEN
+	    #Status := 2;
+	ELSIF #Enable THEN
+	    #Status := 1;
+	ELSE
+	    #Status := 0;
+	END_IF;
+END_FUNCTION_BLOCK

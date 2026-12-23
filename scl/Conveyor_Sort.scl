@@ -1,0 +1,113 @@
+FUNCTION_BLOCK "Conveyor_Sort"
+TITLE = Conveyor with height sorting
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 1.0
+// A height sensor at the infeed marks each box tall or short. Boxes travel to a diverter in order (FIFO queue),
+// so the diverter pushes only the tall ones to lane B. Stops on a jam (infeed eye blocked 4 s) or a full queue.
+   VAR_INPUT
+      Start : Bool;           // Start button (rising edge)
+      Stop : Bool;            // Stop button (TRUE = pressed)
+      Reset : Bool;           // Clears a jam and the counters
+      Infeed_Eye : Bool;      // Box at the infeed
+      Tall_Eye : Bool;        // Height sensor at the infeed, TRUE = tall box
+      Divert_Eye : Bool;      // Box in front of the diverter
+   END_VAR
+   VAR_OUTPUT
+      Motor : Bool;
+      Diverter : Bool;        // 1 s push for tall boxes
+      Jam : Bool;
+      Count_Short : Int;
+      Count_Tall : Int;
+      Queue_Len : Int;
+      Status : Int;           // 0 stopped, 1 running, 2 jam
+   END_VAR
+   VAR
+      Running : Bool;
+      Jam_Latched : Bool;
+      N_Short : Int;
+      N_Tall : Int;
+      N_Queue : Int;
+      Queue : Array[0..15] of Bool;   // TRUE = tall, oldest box at Head
+      Head : Int;
+      Tail : Int;
+      R_Start : R_TRIG;
+      R_Infeed : R_TRIG;
+      R_Divert : R_TRIG;
+      R_Reset : R_TRIG;
+      T_Jam : TON_TIME;
+      T_Push : TP_TIME;
+   END_VAR
+   VAR_TEMP
+      tall : Bool;
+   END_VAR
+
+BEGIN
+	#R_Start(CLK := #Start);
+	#R_Infeed(CLK := #Infeed_Eye);
+	#R_Divert(CLK := #Divert_Eye);
+	#R_Reset(CLK := #Reset);
+
+	// Reset: clear jam, queue and counters (only while stopped).
+	IF #R_Reset.Q AND NOT #Running THEN
+	    #Jam_Latched := FALSE;
+	    #Head := 0;
+	    #Tail := 0;
+	    #N_Queue := 0;
+	    #N_Short := 0;
+	    #N_Tall := 0;
+	END_IF;
+
+	// Run latch: Start sets, Stop or a jam resets. Stop wins.
+	IF #Stop OR #Jam_Latched THEN
+	    #Running := FALSE;
+	ELSIF #R_Start.Q THEN
+	    #Running := TRUE;
+	END_IF;
+
+	// Jam: infeed eye blocked for 4 s while running.
+	#T_Jam(IN := #Running AND #Infeed_Eye, PT := T#4s);
+	IF #T_Jam.Q THEN
+	    #Jam_Latched := TRUE;
+	    #Running := FALSE;
+	END_IF;
+
+	// New box at the infeed: remember if it is tall.
+	IF #Running AND #R_Infeed.Q THEN
+	    IF #N_Queue >= 16 THEN
+	        #Jam_Latched := TRUE;           // more boxes than the belt can hold: something is wrong
+	        #Running := FALSE;
+	    ELSE
+	        #Queue[#Tail] := #Tall_Eye;
+	        #Tail := (#Tail + 1) MOD 16;
+	        #N_Queue := #N_Queue + 1;
+	    END_IF;
+	END_IF;
+
+	// Box at the diverter: take the oldest entry and push it if tall.
+	#tall := FALSE;
+	IF #Running AND #R_Divert.Q AND #N_Queue > 0 THEN
+	    #tall := #Queue[#Head];
+	    #Head := (#Head + 1) MOD 16;
+	    #N_Queue := #N_Queue - 1;
+	    IF #tall THEN
+	        #N_Tall := #N_Tall + 1;
+	    ELSE
+	        #N_Short := #N_Short + 1;
+	    END_IF;
+	END_IF;
+	#T_Push(IN := #tall, PT := T#1s);
+
+	#Jam := #Jam_Latched;
+	#Count_Short := #N_Short;
+	#Count_Tall := #N_Tall;
+	#Queue_Len := #N_Queue;
+	#Motor := #Running;
+	#Diverter := #T_Push.Q;
+	IF #Jam_Latched THEN
+	    #Status := 2;
+	ELSIF #Running THEN
+	    #Status := 1;
+	ELSE
+	    #Status := 0;
+	END_IF;
+END_FUNCTION_BLOCK

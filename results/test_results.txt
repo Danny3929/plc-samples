@@ -1,0 +1,54 @@
+1. Motor forward/reverse (ladder, FC1)
+  PASS  idle: both contactors off status=0
+  PASS  FWD press latches KM1 status=1
+  PASS  status = 1 (forward) 
+  PASS  start counter +1 count=13
+  PASS  REV while running: both off, status 3 (changing) 
+  PASS  reverse starts after the dead time KM2 on 3.03 s after the REV press (want 3 s)
+  PASS  status = 2 (reverse) 
+  PASS  KM1 and KM2 never on together 
+  PASS  STOP drops everything 
+  PASS  stays off after STOP is released 
+  PASS  FWD and REV together start nothing 
+2. Traffic light with pedestrian button (ladder, FC2)
+  PASS  switched off: red only, no walk 
+  PASS  switched on: starts in red with walk 
+  PASS  red phase 10 s, then green red lasted 10.01 s
+  PASS  green 20 s, then amber green lasted 19.98 s
+  PASS  amber 3 s, then red amber lasted 3 s
+  PASS  walk lamp on during red 
+  PASS  pedestrian button cuts green to 5 s amber came 5 s after the press
+  PASS  request cleared once red starts 
+  PASS  never two lamps (or none) at once 
+  PASS  switched off again: red, no walk 
+3. Tank level control (SCL, FB1)
+  PASS  raw 13824 reads as 50 % level=50.0
+  PASS  outlet open on demand 
+  PASS  below 20 %: pump starts level=14.5
+  PASS  below 5 %: low alarm, outlet shut 
+  PASS  at 8 %: still shut (hysteresis to 10 %) 
+  PASS  above 10 %: outlet opens again 
+  PASS  bad raw value ignored for the first 2 s 
+  PASS  sensor fault after 2 s fault came 2.03 s after the bad value
+  PASS  fault: pump off, outlet shut, status 4 
+  PASS  fault clears when the value is good again 
+  PASS  model drains, pump starts at 20 % from 90.9 %, pump on at 20.1 % after 28.4 s
+  PASS  pump stops at 80 % pump off at 80.0 % after 39.95 s
+  PASS  manual pump trips at 95 % level=95.0
+  PASS  ack while still at 95 % does not clear 
+  PASS  ack below 95 % clears the alarm level=91.1
+  PASS  disabled: pump and outlet off, status 0 
+4. Conveyor with height sorting (SCL, FB2)
+  PASS  start: belt runs, status 1 
+  PASS  5 boxes tracked on the belt 
+  PASS  diverter pushes only the tall boxes, in order pushes=True,False,True,False,False
+  PASS  counts: 2 tall, 3 short, belt empty 
+  PASS  divert eye with an empty belt: no push 
+  PASS  jam after the infeed eye is blocked 4 s jam after 4.01 s
+  PASS  jam stops the belt, status 2 
+  PASS  start is refused while jammed 
+  PASS  reset clears the jam and counters, belt restarts 
+  PASS  stop button stops the belt 
+
+PLC clock rate vs wall clock: 0.89 (timer checks use the PLC clock)
+RESULT: 47 passed, 0 failed  (2026-12-23 02:58, PLCSIM Advanced V19, CPU 1511-1 PN, real time)
